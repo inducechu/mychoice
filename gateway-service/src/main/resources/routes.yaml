@@ -53,7 +53,7 @@ spring:
         - id: university-service
           uri: lb://university-service
           predicates:
-            - Path=/api/universities/**, /api/faculties/**, /api/programs/**, /api/university/**
+            - Path=/api/university/**
           filters:
             - *default-rate-limit
         - id: review-service

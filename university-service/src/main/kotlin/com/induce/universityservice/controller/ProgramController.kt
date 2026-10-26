@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping("/api/programs")
+@RequestMapping("/programs", version = "1+")
 @Tag(name = "Programs", description = "Операции с образовательными программами")
 class ProgramController(
     private val programService: ProgramService

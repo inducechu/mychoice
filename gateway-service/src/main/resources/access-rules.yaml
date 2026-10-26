@@ -2,26 +2,9 @@ app:
   security:
     # Путь без правила: AUTHENTICATED или DENY. Когда все ручки будут описаны, переключить на DENY
     default-access: AUTHENTICATED
+    # Пути пишутся без версии: запрос /api/v1/programs/1 сверяется с правилами как /api/programs/1 (AccessPolicy)
     rules:
       - path: /api/users/me/**
-
-      - path: /api/universities/**
-        methods: [GET]
-
-      - path: /api/universities/**
-        roles: [MODERATOR, ADMIN]
-
-      - path: /api/faculties/**
-        methods: [GET]
-
-      - path: /api/faculties/**
-        roles: [MODERATOR, ADMIN]
-
-      - path: /api/programs/**
-        methods: [GET]
-
-      - path: /api/programs/**
-        roles: [MODERATOR, ADMIN]
 
       - path: /api/university/**
         methods: [GET]

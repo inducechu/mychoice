@@ -24,3 +24,7 @@ spring:
   grpc:
     server:
       port: 9093
+  mvc:
+    apiversion:
+      supported: 1
+      required: false

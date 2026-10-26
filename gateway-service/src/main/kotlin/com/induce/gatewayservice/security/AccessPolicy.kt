@@ -38,12 +38,23 @@ class AccessPolicy(props: SecurityConfigProps) {
         log.info("Если правило не найдено: {}", defaultAccess)
     }
 
-    fun isOpen(path: PathContainer): Boolean = openEndpoints.any { it.matches(path) }
+    fun isOpen(path: PathContainer): Boolean {
+        val unversioned = withoutVersion(path)
+        return openEndpoints.any { it.matches(path) || it.matches(unversioned) }
+    }
 
     fun isAllowed(path: PathContainer, method: HttpMethod, role: Role): Boolean {
-        val rule = rules.firstOrNull { it.path.matches(path) && it.methods.allows(method) }
+        val unversioned = withoutVersion(path)
+        val rule = rules.firstOrNull { it.path.matches(unversioned) && it.methods.allows(method) }
             ?: return defaultAccess == DefaultAccess.AUTHENTICATED
 
         return rule.roles.isEmpty() || role in rule.roles
+    }
+
+    private fun withoutVersion(path: PathContainer): PathContainer =
+        PathContainer.parsePath(path.value().replaceFirst(VERSION_SEGMENT, "$1"))
+
+    private companion object {
+        val VERSION_SEGMENT = Regex("^(/api/[^/]+)/v\\d+(?=/|$)")
     }
 }

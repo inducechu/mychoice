@@ -1,5 +1,5 @@
 springdoc:
   api-docs:
-    path: /api/university/v3/api-docs
+    path: /api/university/api-docs
   swagger-ui:
     path: /api/university/swagger-ui.html

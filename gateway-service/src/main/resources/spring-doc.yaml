@@ -9,7 +9,7 @@ springdoc:
         url: /api/users/v3/api-docs
         displayName: Сервис Пользователя
       - name: University Service
-        url: /api/university/v3/api-docs
+        url: /api/university/api-docs
         displayName: Сервис Университета
       - name: Review Service
         url: /api/review/v3/api-docs

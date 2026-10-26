@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping("/api/universities")
+@RequestMapping("/universities", version = "1+")
 @Tag(name = "Universities", description = "Операции с университетами и их факультетами")
 class UniversityController(
     private val universityService: UniversityService,

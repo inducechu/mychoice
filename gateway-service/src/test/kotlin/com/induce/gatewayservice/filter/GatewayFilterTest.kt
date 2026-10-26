@@ -26,8 +26,8 @@ class GatewayFiltersTest {
         AccessPolicy(SecurityConfigProps().apply {
             openEndpoints = listOf("/api/auth/login")
             rules = listOf(
-                AccessRule().apply { path = "/api/universities/**"; methods = setOf("GET") },
-                AccessRule().apply { path = "/api/universities/**"; roles = setOf(Role.MODERATOR, Role.ADMIN) },
+                AccessRule().apply { path = "/api/university/**"; methods = setOf("GET") },
+                AccessRule().apply { path = "/api/university/**"; roles = setOf(Role.MODERATOR, Role.ADMIN) },
             )
         }),
     )
@@ -50,7 +50,7 @@ class GatewayFiltersTest {
     @Test
     @DisplayName("без токена 401")
     fun noToken401() {
-        val (exchange, chain) = run(MockServerHttpRequest.get("/api/universities"))
+        val (exchange, chain) = run(MockServerHttpRequest.get("/api/university/v1/universities"))
         assertEquals(HttpStatus.UNAUTHORIZED, exchange.response.statusCode)
         assertNull(chain.passed)
     }
@@ -58,7 +58,7 @@ class GatewayFiltersTest {
     @Test
     @DisplayName("студент не может создать вуз")
     fun studentCannotCreateUniversity() {
-        val (exchange, chain) = run(MockServerHttpRequest.post("/api/universities").header("Authorization", "Bearer ${token("STUDENT")}"))
+        val (exchange, chain) = run(MockServerHttpRequest.post("/api/university/v1/universities").header("Authorization", "Bearer ${token("STUDENT")}"))
         assertEquals(HttpStatus.FORBIDDEN, exchange.response.statusCode)
         assertNull(chain.passed)
     }
@@ -67,7 +67,7 @@ class GatewayFiltersTest {
     @DisplayName("модератор может, и в сервис уходят заголовки из токена")
     fun moderatorAllowedAndHeadersFromToken() {
         val (_, chain) = run(
-            MockServerHttpRequest.post("/api/universities")
+            MockServerHttpRequest.post("/api/university/v1/universities")
                 .header("Authorization", "Bearer ${token("MODERATOR")}")
                 .header(AuthHeaders.USER_ID, "hacker")
         )
@@ -92,14 +92,14 @@ class GatewayFiltersTest {
     @Test
     @DisplayName("неизвестная роль 403")
     fun unknownRole403() {
-        val (exchange, _) = run(MockServerHttpRequest.get("/api/universities").header("Authorization", "Bearer ${token("HACKER")}"))
+        val (exchange, _) = run(MockServerHttpRequest.get("/api/university/v1/universities").header("Authorization", "Bearer ${token("HACKER")}"))
         assertEquals(HttpStatus.FORBIDDEN, exchange.response.statusCode)
     }
 
     @Test
     @DisplayName("обход через ;параметры в пути 400")
     fun matrixParamsBypass400() {
-        val (exchange, chain) = run(MockServerHttpRequest.post("/api/universities;x=1").header("Authorization", "Bearer ${token("STUDENT")}"))
+        val (exchange, chain) = run(MockServerHttpRequest.post("/api/university/v1/universities;x=1").header("Authorization", "Bearer ${token("STUDENT")}"))
         assertEquals(HttpStatus.BAD_REQUEST, exchange.response.statusCode)
         assertNull(chain.passed)
     }

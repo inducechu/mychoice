@@ -21,8 +21,8 @@ class AccessPolicyTest {
         openEndpoints = listOf("/api/auth/login")
         defaultAccess = default
         rules = listOf(
-            rule("/api/universities/**", methods = setOf("get")),
-            rule("/api/universities/**", roles = setOf(Role.MODERATOR, Role.ADMIN)),
+            rule("/api/university/**", methods = setOf("get")),
+            rule("/api/university/**", roles = setOf(Role.MODERATOR, Role.ADMIN)),
         )
     })
 
@@ -31,17 +31,17 @@ class AccessPolicyTest {
     @Test
     @DisplayName("читать каталог может любая роль")
     fun anyRoleCanReadCatalog() {
-        Role.entries.forEach { assertTrue(policy().isAllowed(p("/api/universities/1"), HttpMethod.GET, it)) }
-        assertTrue(policy().isAllowed(p("/api/universities"), HttpMethod.GET, Role.ABITURIENT))
+        Role.entries.forEach { assertTrue(policy().isAllowed(p("/api/university/v1/universities/1"), HttpMethod.GET, it)) }
+        assertTrue(policy().isAllowed(p("/api/university/v1/universities"), HttpMethod.GET, Role.ABITURIENT))
     }
 
     @Test
     @DisplayName("менять каталог могут только модератор и админ")
     fun onlyModeratorAndAdminCanEditCatalog() {
-        assertFalse(policy().isAllowed(p("/api/universities"), HttpMethod.POST, Role.STUDENT))
-        assertFalse(policy().isAllowed(p("/api/universities/1"), HttpMethod.DELETE, Role.TEACHER))
-        assertTrue(policy().isAllowed(p("/api/universities"), HttpMethod.POST, Role.MODERATOR))
-        assertTrue(policy().isAllowed(p("/api/universities/1"), HttpMethod.DELETE, Role.ADMIN))
+        assertFalse(policy().isAllowed(p("/api/university/v1/universities"), HttpMethod.POST, Role.STUDENT))
+        assertFalse(policy().isAllowed(p("/api/university/v1/universities/1"), HttpMethod.DELETE, Role.TEACHER))
+        assertTrue(policy().isAllowed(p("/api/university/v1/universities"), HttpMethod.POST, Role.MODERATOR))
+        assertTrue(policy().isAllowed(p("/api/university/v1/universities/1"), HttpMethod.DELETE, Role.ADMIN))
     }
 
     @Test
@@ -76,5 +76,28 @@ class AccessPolicyTest {
         assertFalse(isSafePath(p("/api/users/me/../../universities")))
         assertFalse(isSafePath(p("/api/universities;x=1")))
         assertFalse(isSafePath(p("/api/users%2F..%2Funiversities")))
+    }
+
+    @Test
+    @DisplayName("правила без версии действуют на /v1, /v2 любого сервиса")
+    fun rulesIgnoreVersion() {
+        assertFalse(policy().isAllowed(p("/api/university/v1/universities"), HttpMethod.POST, Role.STUDENT))
+        assertFalse(policy().isAllowed(p("/api/university/v2/faculties/1"), HttpMethod.DELETE, Role.TEACHER))
+        assertTrue(policy().isAllowed(p("/api/university/v1/programs"), HttpMethod.POST, Role.MODERATOR))
+        assertTrue(policy().isAllowed(p("/api/university/v12/universities"), HttpMethod.GET, Role.ABITURIENT))
+        // не версия: правило не подходит, путь уходит под default-access
+        assertFalse(policy(DefaultAccess.DENY).isAllowed(p("/api/vx/universities"), HttpMethod.GET, Role.ADMIN))
+        assertFalse(policy(DefaultAccess.DENY).isAllowed(p("/api/v1/universities"), HttpMethod.GET, Role.ADMIN))
+    }
+
+    @Test
+    @DisplayName("открытые эндпоинты с версией и api-docs с v3")
+    fun openEndpointsWithVersion() {
+        val policy = AccessPolicy(SecurityConfigProps().apply {
+            openEndpoints = listOf("/api/auth/login", "/api/auth/v3/api-docs")
+        })
+        assertTrue(policy.isOpen(p("/api/auth/v1/login")))
+        assertTrue(policy.isOpen(p("/api/auth/v3/api-docs")))
+        assertFalse(policy.isOpen(p("/api/auth/v1/me")))
     }
 }
