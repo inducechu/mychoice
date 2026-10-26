@@ -38,4 +38,18 @@ class GlobalExceptionHandler {
         )
         return ResponseEntity(error, HttpStatus.CONFLICT)
     }
+
+    @ExceptionHandler(InvalidRequestException::class)
+    fun handleInvalidRequest(
+        ex: InvalidRequestException,
+        request: HttpServletRequest
+    ): ResponseEntity<ErrorResponse> {
+        val error = ErrorResponse(
+            status = HttpStatus.BAD_REQUEST.value(),
+            error = "Bad Request",
+            message = ex.message,
+            path = request.requestURI
+        )
+        return ResponseEntity(error, HttpStatus.BAD_REQUEST)
+    }
 }

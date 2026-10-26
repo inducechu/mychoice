@@ -5,6 +5,7 @@ import com.induce.universityservice.dto.DirectionResponse
 import com.induce.universityservice.dto.FacultyResponse
 import com.induce.universityservice.dto.ProgramShortResponse
 import com.induce.universityservice.dto.UniversityShortResponse
+import com.induce.universityservice.mapper.toResponse
 import com.induce.universityservice.model.Faculty
 import com.induce.universityservice.repository.FacultyRepository
 import com.induce.universityservice.repository.ProgramRepository
@@ -44,10 +45,7 @@ class FacultyService(
                 id = it.id!!,
                 name = it.name,
                 degree = it.degree,
-                direction = DirectionResponse(
-                    code = it.direction.code,
-                    name = it.direction.name
-                )
+                direction = it.direction.toResponse()
             )
         }
     }

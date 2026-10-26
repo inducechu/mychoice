@@ -2,7 +2,9 @@ package com.induce.universityservice.controller
 
 import com.induce.universityservice.dto.CreateDirectionRequest
 import com.induce.universityservice.dto.DirectionResponse
+import com.induce.universityservice.dto.ProfessionResponse
 import com.induce.universityservice.dto.ProgramResponse
+import com.induce.universityservice.service.ProfessionService
 import com.induce.universityservice.service.ProgramService
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
@@ -19,7 +21,8 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/programs", version = "1+")
 @Tag(name = "Programs", description = "Операции с образовательными программами")
 class ProgramController(
-    private val programService: ProgramService
+    private val programService: ProgramService,
+    private val professionService: ProfessionService
 ) {
 
     @GetMapping("/{id}")
@@ -32,6 +35,18 @@ class ProgramController(
         @PathVariable id: Long
     ): ProgramResponse {
         return programService.getProgram(id)
+    }
+
+    @GetMapping("/{id}/professions")
+    @Operation(
+        summary = "Получить профессии программы",
+        description = "Возвращает профессии направления программы: сначала HIGH, потом MEDIUM и LOW, внутри по названию"
+    )
+    fun getProfessions(
+        @Parameter(description = "ID программы", example = "1")
+        @PathVariable id: Long
+    ): List<ProfessionResponse> {
+        return professionService.getByProgram(id)
     }
 
     @PostMapping
