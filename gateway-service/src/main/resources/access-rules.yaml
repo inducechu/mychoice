@@ -11,15 +11,3 @@ app:
 
       - path: /api/university/**
         roles: [MODERATOR, ADMIN]
-
-      - path: /api/review/**
-        methods: [GET]
-
-      - path: /api/review/**
-        methods: [POST]
-        roles: [STUDENT, TEACHER]
-
-      - path: /api/review/**
-        methods: [PUT, PATCH, DELETE]
-
-        roles: [STUDENT, TEACHER, MODERATOR, ADMIN]

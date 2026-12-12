@@ -156,17 +156,6 @@ services:
       <<: *common-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mychoice_university
 
-  review-service:
-    <<: *db-service
-    build:
-      context: .
-      args:
-        MODULE_NAME: review-service
-    container_name: review-service
-    environment:
-      <<: *common-env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mychoice_review
-
 networks:
   mychoice-net:
     driver: bridge

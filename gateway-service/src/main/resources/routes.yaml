@@ -56,9 +56,3 @@ spring:
             - Path=/api/university/**
           filters:
             - *default-rate-limit
-        - id: review-service
-          uri: lb://review-service
-          predicates:
-            - Path=/api/review/**
-          filters:
-            - *default-rate-limit
