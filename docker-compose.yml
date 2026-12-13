@@ -14,20 +14,13 @@ x-db-service: &db-service
 
 x-kafka-db-service: &kafka-db-service
   <<: *service
-  depends_on: &kafka-db-dependencies
+  depends_on:
     postgres:
       condition: service_healthy
     eureka-server:
       condition: service_healthy
     kafka:
       condition: service_healthy
-
-x-content-service: &content-service
-  <<: *kafka-db-service
-  depends_on:
-    <<: *kafka-db-dependencies
-    content-db-init:
-      condition: service_completed_successfully
 
 x-common-env: &common-env
   SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
@@ -181,7 +174,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mychoice_university
 
   questions-service:
-    <<: *content-service
+    <<: *kafka-db-service
     build:
       context: .
       args:
@@ -199,7 +192,7 @@ services:
       start_period: 30s
 
   moderation-service:
-    <<: *content-service
+    <<: *kafka-db-service
     build:
       context: .
       args:

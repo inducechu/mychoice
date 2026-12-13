@@ -51,6 +51,10 @@ dependencies {
 
     // Documentation
     implementation(libs.springdoc.openapi.webmvc)
+
+    testImplementation(libs.spring.boot.starter.test)
+    testImplementation(libs.kotlin.test.junit5)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 dependencyManagement {
