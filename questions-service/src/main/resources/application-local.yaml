@@ -21,3 +21,6 @@ eureka:
 outbox:
   publisher:
     enabled: false
+
+questions:
+  kafka-enabled: false
