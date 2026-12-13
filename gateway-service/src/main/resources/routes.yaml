@@ -56,3 +56,17 @@ spring:
             - Path=/api/university/**
           filters:
             - *default-rate-limit
+        - id: questions-service
+          uri: lb://questions-service
+          predicates:
+            - Path=/api/questions/v1,/api/questions/v1/**,/api/questions/v3/api-docs
+          filters:
+            - PreserveHostHeader
+            - *default-rate-limit
+        - id: moderation-service
+          uri: lb://moderation-service
+          predicates:
+            - Path=/api/moderation/v1,/api/moderation/v1/**,/api/moderation/v3/api-docs
+          filters:
+            - PreserveHostHeader
+            - *default-rate-limit

@@ -11,5 +11,11 @@ springdoc:
       - name: University Service
         url: /api/university/api-docs
         displayName: Сервис Университета
+      - name: Questions Service
+        url: /api/questions/v3/api-docs
+        displayName: Анонимные вопросы
+      - name: Moderation Service
+        url: /api/moderation/v3/api-docs
+        displayName: Модерация
   api-docs:
     path: /v3/api-docs

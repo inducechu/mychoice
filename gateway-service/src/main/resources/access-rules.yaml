@@ -11,3 +11,63 @@ app:
 
       - path: /api/university/**
         roles: [MODERATOR, ADMIN]
+
+      # Статические пути проверяются раньше карточки по UUID.
+      - path: /api/questions
+        methods: [POST]
+        roles: [ABITURIENT]
+
+      - path: /api/questions/my
+        methods: [GET]
+        roles: [ABITURIENT]
+
+      - path: /api/questions/my/limits
+        methods: [GET]
+        roles: [ABITURIENT]
+
+      - path: /api/questions/feed
+        methods: [GET]
+        roles: [STUDENT, TEACHER]
+
+      - path: /api/questions/answers/my
+        methods: [GET]
+        roles: [STUDENT, TEACHER]
+
+      - path: /api/questions/categories
+        methods: [GET]
+        roles: [ABITURIENT, STUDENT, TEACHER, MODERATOR, ADMIN]
+
+      - path: '/api/questions/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}'
+        methods: [GET]
+        roles: [ABITURIENT, STUDENT, TEACHER]
+
+      - path: '/api/questions/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}/answers'
+        methods: [GET]
+        roles: [ABITURIENT]
+
+      - path: '/api/questions/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}/answers'
+        methods: [POST]
+        roles: [STUDENT, TEACHER]
+
+      - path: '/api/questions/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}/close'
+        methods: [POST]
+        roles: [ABITURIENT]
+
+      - path: /api/moderation/requests
+        methods: [GET]
+        roles: [MODERATOR, ADMIN]
+
+      - path: '/api/moderation/requests/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}'
+        methods: [GET]
+        roles: [MODERATOR, ADMIN]
+
+      - path: '/api/moderation/requests/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}/decision'
+        methods: [POST]
+        roles: [MODERATOR, ADMIN]
+
+      # Закрываем остальные пути и методы только у двух новых сервисов.
+      - path: /api/questions/**
+        deny: true
+
+      - path: /api/moderation/**
+        deny: true

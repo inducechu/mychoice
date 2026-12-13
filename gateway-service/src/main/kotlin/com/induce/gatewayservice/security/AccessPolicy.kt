@@ -18,17 +18,25 @@ class AccessPolicy(props: SecurityConfigProps) {
         val path: PathPattern,
         val methods: Set<HttpMethod>,
         val roles: Set<Role>,
+        val deny: Boolean,
     )
 
     private val openEndpoints = props.openEndpoints.map(::parsePath)
     private val defaultAccess = props.defaultAccess
     private val rules = props.rules.mapIndexed { i, rule ->
         require(rule.path.isNotBlank()) { "app.security.rules[$i]: не задан path" }
+        require(!rule.deny || rule.roles.isEmpty()) { "app.security.rules[$i]: deny и roles несовместимы" }
+        val target = when {
+            rule.deny -> "DENY"
+            rule.roles.isEmpty() -> "любой с токеном"
+            else -> rule.roles.toString()
+        }
         CompiledRule(
-            source = "${rule.methods.ifEmpty { setOf("*") }} ${rule.path} -> ${rule.roles.ifEmpty { "любой с токеном" }}",
+            source = "${rule.methods.ifEmpty { setOf("*") }} ${rule.path} -> $target",
             path = parsePath(rule.path),
             methods = parseMethods(rule.methods, "app.security.rules[$i]"),
             roles = rule.roles,
+            deny = rule.deny,
         )
     }
 
@@ -48,7 +56,7 @@ class AccessPolicy(props: SecurityConfigProps) {
         val rule = rules.firstOrNull { it.path.matches(unversioned) && it.methods.allows(method) }
             ?: return defaultAccess == DefaultAccess.AUTHENTICATED
 
-        return rule.roles.isEmpty() || role in rule.roles
+        return !rule.deny && (rule.roles.isEmpty() || role in rule.roles)
     }
 
     private fun withoutVersion(path: PathContainer): PathContainer =

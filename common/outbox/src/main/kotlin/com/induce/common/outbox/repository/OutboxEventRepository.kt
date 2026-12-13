@@ -20,13 +20,13 @@ internal class OutboxEventRepository(private val jdbc: JdbcTemplate) {
     fun nextIds(limit: Int): List<UUID> =
         jdbc.queryForList(
             """
-            SELECT id FROM outbox_events
-            WHERE status = 'NEW'
-            ORDER BY created_at, id
-            LIMIT ?
-            """.trimIndent(),
+                SELECT id FROM outbox_events
+                WHERE status = 'NEW'
+                ORDER BY created_at, id
+                LIMIT ?
+                """.trimIndent(),
             UUID::class.java, limit
-        )
+        ) as List<UUID>
 
     fun lockIfNew(id: UUID): OutboxEvent? =
         jdbc.query(

@@ -14,13 +14,20 @@ x-db-service: &db-service
 
 x-kafka-db-service: &kafka-db-service
   <<: *service
-  depends_on:
+  depends_on: &kafka-db-dependencies
     postgres:
       condition: service_healthy
     eureka-server:
       condition: service_healthy
     kafka:
       condition: service_healthy
+
+x-content-service: &content-service
+  <<: *kafka-db-service
+  depends_on:
+    <<: *kafka-db-dependencies
+    content-db-init:
+      condition: service_completed_successfully
 
 x-common-env: &common-env
   SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
@@ -42,10 +49,27 @@ services:
     networks:
       - mychoice-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 5
+
+  content-db-init:
+    image: postgres:15
+    restart: "no"
+    networks:
+      - mychoice-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./init-db/questions-moderation.sql:/db-init.sql:ro
+    command: ["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-f", "/db-init.sql"]
 
   redis:
     image: redis:7-alpine
@@ -155,6 +179,42 @@ services:
     environment:
       <<: *common-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mychoice_university
+
+  questions-service:
+    <<: *content-service
+    build:
+      context: .
+      args:
+        MODULE_NAME: questions-service
+    container_name: questions-service
+    environment:
+      <<: *common-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mychoice_questions
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  moderation-service:
+    <<: *content-service
+    build:
+      context: .
+      args:
+        MODULE_NAME: moderation-service
+    container_name: moderation-service
+    environment:
+      <<: *common-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mychoice_moderation
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
 networks:
   mychoice-net:
