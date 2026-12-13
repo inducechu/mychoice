@@ -1,5 +1,6 @@
 package com.induce.questionsservice.interceptor
 
+import com.induce.common.model.Role
 import com.induce.questionsservice.exception.ApiFailure
 import com.induce.questionsservice.util.uuid
 import jakarta.servlet.http.HttpServletRequest
@@ -10,14 +11,14 @@ import org.springframework.web.servlet.HandlerInterceptor
 
 @Component
 class QuestionAccessInterceptor : HandlerInterceptor {
-    private val roles = setOf("ABITURIENT", "STUDENT", "TEACHER", "ADMIN", "MODERATOR")
-
     override fun preHandle(request: HttpServletRequest, response: HttpServletResponse, handler: Any): Boolean {
         response.setHeader("Cache-Control", "no-store")
-        val role = request.getHeader("X-Auth-User-Role")
+        val role = Role.entries.find { it.name == request.getHeader("X-Auth-User-Role") }
+            ?: throw ApiFailure.FORBIDDEN.exception()
         val id = request.getHeader("X-Auth-User-Id") ?: throw ApiFailure.FORBIDDEN.exception()
-        if (role !in roles) throw ApiFailure.FORBIDDEN.exception()
-        if (role != "ABITURIENT" && (handler !is HandlerMethod || !handler.hasMethodAnnotation(AllRoles::class.java))) {
+        if (handler !is HandlerMethod) throw ApiFailure.FORBIDDEN.exception()
+        val allowed = handler.getMethodAnnotation(AllowedRoles::class.java)
+        if (!handler.hasMethodAnnotation(AllRoles::class.java) && allowed?.value?.contains(role) != true) {
             throw ApiFailure.FORBIDDEN.exception()
         }
         try {
@@ -25,6 +26,7 @@ class QuestionAccessInterceptor : HandlerInterceptor {
         } catch (_: IllegalArgumentException) {
             throw ApiFailure.FORBIDDEN.exception()
         }
+        request.setAttribute("actorRole", role)
         return true
     }
 }

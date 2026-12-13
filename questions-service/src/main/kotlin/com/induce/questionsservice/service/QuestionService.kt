@@ -11,21 +11,24 @@ import com.induce.questionsservice.mapper.moderationRequested
 import com.induce.questionsservice.mapper.toDto
 import com.induce.questionsservice.mapper.toMyQuestion
 import com.induce.questionsservice.model.Question
+import com.induce.questionsservice.model.enums.AnswerStatus
+import com.induce.questionsservice.repository.AnswerRepository
 import com.induce.questionsservice.repository.DailyUsageRepository
 import com.induce.questionsservice.repository.QuestionCategoryRepository
 import com.induce.questionsservice.repository.QuestionRepository
-import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 
 @Service
 class QuestionService(
     private val questions: QuestionRepository,
+    private val answers: AnswerRepository,
     private val categories: QuestionCategoryRepository,
     private val usage: DailyUsageRepository,
     private val university: UniversityClient,
@@ -63,6 +66,6 @@ class QuestionService(
     @Transactional(readOnly = true)
     fun detail(author: UUID, id: UUID): MyQuestion {
         val question = questions.findByIdAndAuthorId(id, author) ?: throw ApiFailure.QUESTION_NOT_FOUND.exception()
-        return question.toMyQuestion(questions.approvedAnswerCount(id))
+        return question.toMyQuestion(answers.countByQuestionIdAndStatus(id, AnswerStatus.APPROVED))
     }
 }

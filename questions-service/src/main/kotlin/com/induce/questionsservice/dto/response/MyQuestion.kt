@@ -15,4 +15,4 @@ data class MyQuestion(
     val closedAt: Instant?,
     val rejection: Rejection?,
     val approvedAnswerCount: Long
-)
+) : QuestionCard
