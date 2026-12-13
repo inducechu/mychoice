@@ -1,0 +1,42 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: questions-service
+  config:
+    import:
+      - classpath:eureka-client.yaml
+      - classpath:spring-doc.yaml
+      - classpath:kafka.yaml
+
+  datasource:
+    url: jdbc:postgresql://postgres:5432/mychoice_questions
+    # Username and password come from SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD.
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    clean-disabled: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  grpc:
+    client:
+      channels:
+        user-service:
+          address: dns:///user-service:9092
+          negotiation-type: plaintext
+        university-service:
+          address: dns:///university-service:9093
+          negotiation-type: plaintext
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
