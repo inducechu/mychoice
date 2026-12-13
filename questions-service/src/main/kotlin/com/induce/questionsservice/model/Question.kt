@@ -52,6 +52,12 @@ class Question(
     var closedAt: Instant? = null
         protected set
 
+    fun close(at: Instant) {
+        check(status == QuestionStatus.OPEN)
+        closedAt = maxOf(createdAt, at)
+        status = QuestionStatus.CLOSED
+    }
+
     fun open(selected: QuestionCategory) {
         check(status == QuestionStatus.PENDING && selected.active)
         category = selected

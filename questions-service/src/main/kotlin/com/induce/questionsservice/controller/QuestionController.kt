@@ -37,6 +37,11 @@ class QuestionController(private val service: QuestionService, private val facul
     fun create(@RequestAttribute("actorId") author: UUID, @Valid @RequestBody input: CreateQuestionRequest) =
         service.create(author, input)
 
+    @AllowedRoles(Role.ABITURIENT)
+    @PostMapping("/{id}/close")
+    fun close(@RequestAttribute("actorId") author: UUID, @PathVariable id: String) =
+        service.close(author, requestId(id))
+
     @AllowedRoles(Role.STUDENT, Role.TEACHER)
     @GetMapping("/feed")
     fun feed(@RequestAttribute("actorId") userId: UUID, @Valid @ParameterObject @ModelAttribute filter: FeedFilter) =

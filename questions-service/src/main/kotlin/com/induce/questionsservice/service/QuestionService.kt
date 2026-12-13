@@ -12,6 +12,7 @@ import com.induce.questionsservice.mapper.toDto
 import com.induce.questionsservice.mapper.toMyQuestion
 import com.induce.questionsservice.model.Question
 import com.induce.questionsservice.model.enums.AnswerStatus
+import com.induce.questionsservice.model.enums.QuestionStatus
 import com.induce.questionsservice.repository.AnswerRepository
 import com.induce.questionsservice.repository.DailyUsageRepository
 import com.induce.questionsservice.repository.QuestionCategoryRepository
@@ -66,6 +67,17 @@ class QuestionService(
     @Transactional(readOnly = true)
     fun detail(author: UUID, id: UUID): MyQuestion {
         val question = questions.findByIdAndAuthorId(id, author) ?: throw ApiFailure.QUESTION_NOT_FOUND.exception()
+        return question.toMyQuestion(answers.countByQuestionIdAndStatus(id, AnswerStatus.APPROVED))
+    }
+
+    @Transactional
+    fun close(author: UUID, id: UUID): MyQuestion {
+        val question = questions.lockOwned(id, author) ?: throw ApiFailure.QUESTION_NOT_FOUND.exception()
+        when (question.status) {
+            QuestionStatus.OPEN -> question.close(Instant.now().truncatedTo(ChronoUnit.MICROS))
+            QuestionStatus.CLOSED -> Unit
+            else -> throw ApiFailure.QUESTION_NOT_OPEN.exception()
+        }
         return question.toMyQuestion(answers.countByQuestionIdAndStatus(id, AnswerStatus.APPROVED))
     }
 }

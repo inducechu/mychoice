@@ -20,4 +20,17 @@ interface AnswerRepository : JpaRepository<Answer, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Answer a where a.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): Answer?
+
+    @Query("""
+        select a.questionId as questionId, count(a) as total from Answer a
+        where a.questionId in :ids and a.status = APPROVED group by a.questionId
+    """)
+    fun approvedCounts(@Param("ids") ids: Collection<UUID>): List<ApprovedAnswerCount>
+
+    @Query("select x from Answer x where x.authorId = :author and (:status is null or x.status = :status)")
+    fun history(
+        @Param("author") author: UUID,
+        @Param("status") status: AnswerStatus?,
+        pageable: Pageable
+    ): Page<Answer>
 }
