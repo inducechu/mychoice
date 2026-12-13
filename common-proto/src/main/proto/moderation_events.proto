@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package mychoice.events;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.induce.events";
+option java_multiple_files = true;
+
+enum ModerationContentType {
+  MODERATION_CONTENT_TYPE_UNSPECIFIED = 0;
+  MODERATION_CONTENT_TYPE_QUESTION = 1;
+  MODERATION_CONTENT_TYPE_ANSWER = 2;
+}
+
+enum ModerationTaskKind {
+  MODERATION_TASK_KIND_UNSPECIFIED = 0;
+  MODERATION_TASK_KIND_REVIEW = 1;
+  MODERATION_TASK_KIND_CATEGORY_RESELECT = 2;
+}
+
+enum ModerationDecision {
+  MODERATION_DECISION_UNSPECIFIED = 0;
+  MODERATION_DECISION_APPROVED = 1;
+  MODERATION_DECISION_REJECTED = 2;
+}
+
+enum ModerationReasonCode {
+  MODERATION_REASON_CODE_UNSPECIFIED = 0;
+  MODERATION_REASON_CODE_SPAM = 1;
+  MODERATION_REASON_CODE_OFFENSIVE_CONTENT = 2;
+  MODERATION_REASON_CODE_PERSONAL_DATA = 3;
+  MODERATION_REASON_CODE_INAPPROPRIATE_CONTENT = 4;
+  MODERATION_REASON_CODE_OFF_TOPIC = 5;
+  MODERATION_REASON_CODE_OTHER = 6;
+}
+
+message ModerationRequested {
+  string event_id = 1;
+  string request_id = 2;
+  string source_service = 3;
+  ModerationContentType content_type = 4;
+  string content_id = 5;
+  ModerationTaskKind task_kind = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+
+  string text = 8;
+  optional string context = 9;
+  optional string previous_request_id = 10;
+}
+
+message ModerationCompleted {
+  string event_id = 1;
+  string request_id = 2;
+  string source_service = 3;
+  ModerationContentType content_type = 4;
+  string content_id = 5;
+  ModerationTaskKind task_kind = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+
+  ModerationDecision decision = 8;
+  optional int64 category_id = 9;
+  optional ModerationReasonCode reason_code = 10;
+  optional string comment = 11;
+}
