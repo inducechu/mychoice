@@ -1,0 +1,16 @@
+server:
+  address: 127.0.0.1
+
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5432/mychoice_moderation
+  kafka:
+    bootstrap-servers: 127.0.0.1:9094
+
+eureka:
+  client:
+    enabled: false
+
+outbox:
+  publisher:
+    enabled: false

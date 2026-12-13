@@ -1,0 +1,33 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: moderation-service
+  config:
+    import:
+      - classpath:eureka-client.yaml
+      - classpath:spring-doc.yaml
+      - classpath:kafka.yaml
+
+  datasource:
+    url: jdbc:postgresql://postgres:5432/mychoice_moderation
+    # Username and password come from SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD.
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    clean-disabled: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
