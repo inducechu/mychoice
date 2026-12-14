@@ -40,3 +40,5 @@ out/
 .kotlin
 
 *.env
+/postman/MyChoice.local.postman_environment.json
+/postman/prepare-local.sh

@@ -1,82 +1,135 @@
-# MyChoice · questions-service
+# questions-service · Анонимные вопросы факультету
 
-[План](../PLAN.md) · [Схема PostgreSQL](../QUESTIONS-DB.md) · [REST API](../QUESTIONS-API.md) · [Kafka и gRPC](../QUESTIONS-CONTRACTS.md)
+Абитуриент задаёт вопрос факультету или институту. После проверки его видят студенты и преподаватели этого факультета. Каждый может ответить один раз. Автор вопроса получает только одобренные ответы. Сервис хранит исходные тексты, права владения, категории, состояния и суточный лимит. Решение о содержании принимает [moderation-service](../moderation-service/README.md).
 
-**7.3.1 · 13.12.2026.** Сервис запускается на порту 8084 и подготавливает базу `mychoice_questions`. Готовы миграции, [общий Outbox](../common/outbox/README.md), два клиентских канала gRPC и конфигурация Kafka. Пока доступны проверка состояния и OpenAPI. Контроллеры вопросов, проверка ролей, обработка решений модерации и маршруты шлюза появятся на следующих шагах.
-
-## Установка
-
-1. Распакуйте ZIP 7.3.1 в корень проекта поверх этапов 7.1 и 7.2. Модулю нужны `:common`, `:common:outbox`, `:common-proto` и [каталог версий](../gradle/libs.versions.toml).
-2. Если в вашем `settings.gradle.kts` есть локальные изменения, сохраните его и добавьте одну строку `include(":questions-service")`. Убедитесь, что строка встречается один раз. При необходимости объедините локальные правки Markdown.
-3. Из корня проекта соберите модуль на JDK 21. Проверено с Gradle 9.4.0. Без Wrapper используйте `gradle` вместо `./gradlew`, в Windows с Wrapper используйте `gradlew.bat`.
-
-```bash
-./gradlew :questions-service:clean :questions-service:build
-```
-
-Сборка не требует запущенных сервисов. Исполняемый JAR окажется в `questions-service/build/libs/`. В [Gradle](build.gradle.kts) отключена сборка дополнительного plain JAR, чтобы [корневой Dockerfile](../Dockerfile) копировал один файл.
-
-## Локальный запуск с PostgreSQL 15
-
-**Нужна отдельная база.** Укажите базу `mychoice_questions`. Flyway при запуске создаёт таблицы в выбранной базе. Базы профилей, каталога и авторизации должны остаться без изменений.
-
-Если базы ещё нет, в сеансе psql с правами создания баз выполните команду один раз. Подключайтесь к тому же экземпляру PostgreSQL, который будет использовать приложение. Команда ниже предполагает, что текущий пользователь будет владельцем базы.
-
-```sql
-CREATE DATABASE mychoice_questions;
-```
-
-Для запуска в Bash задайте учётные данные роли, которая может создавать объекты в схеме `public`. Пароль вводится без отображения и не сохраняется в истории команд.
-
-```bash
-export SPRING_PROFILES_ACTIVE=local
-export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/mychoice_questions
-read -r -p "Пользователь PostgreSQL> " SPRING_DATASOURCE_USERNAME
-read -rs -p "Пароль PostgreSQL> " SPRING_DATASOURCE_PASSWORD
-echo
-export SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD
-java -jar questions-service/build/libs/questions-service-0.0.1-SNAPSHOT.jar
-```
-
-Из другого терминала проверьте состояние и сгенерированную спецификацию.
-
-```bash
-curl -fsS http://127.0.0.1:8084/actuator/health
-curl -fsS http://127.0.0.1:8084/api/questions/v3/api-docs
-```
-
-Ожидается `status=UP`. Пустой объект `paths` соответствует текущему этапу. Swagger UI доступен по пути `/api/questions/swagger-ui.html`. Ответ 404 для `/api/questions/v1/categories` ожидаем до реализации категорий на этапе 11.
-
-## Конфигурация
-
-| Компонент | Основной профиль | [Профиль local](src/main/resources/application-local.yaml) |
+| API через Gateway | Внутри Compose | PostgreSQL |
 |---|---|---|
-| HTTP | Порт 8084 | 127.0.0.1:8084 |
-| PostgreSQL | postgres:5432/mychoice_questions | 127.0.0.1:5432/mychoice_questions |
-| [Eureka](src/main/resources/eureka-client.yaml) | eureka-server:8761 | Отключена |
-| [Клиенты gRPC](src/main/kotlin/com/induce/questionsservice/config/GrpcClientConfig.kt) | user-service:9092, university-service:9093 | 127.0.0.1:9092 и 127.0.0.1:9093 |
-| [Kafka](src/main/resources/kafka.yaml) | kafka:9092 | 127.0.0.1:9094 |
-| Публикация Outbox | Включена | Отключена, запись событий остаётся доступной |
+| `/api/questions/v1` · [OpenAPI](http://localhost:8080/api/questions/v3/api-docs) | HTTP `8084` | `mychoice_questions` |
 
-Стандартные переменные Spring `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_KAFKA_BOOTSTRAP_SERVERS` и `SERVER_PORT` имеют приоритет над [application.yaml](src/main/resources/application.yaml). Пароли в архив не входят. Регистрацию в Eureka можно отключить через `EUREKA_CLIENT_ENABLED=false`.
+**С чего начать** · [Контроллеры](src/main/kotlin/com/induce/questionsservice/controller) · [QuestionService](src/main/kotlin/com/induce/questionsservice/service/QuestionService.kt) · [Модели](src/main/kotlin/com/induce/questionsservice/model) · [Конфигурация](src/main/resources/application.yaml) · [Запуск](#запуск) · [Технический долг](#технический-долг)
 
-В профиле local можно включить отправку через `OUTBOX_PUBLISHER_ENABLED=true`. Сначала проверьте адрес брокера и доступность нужных топиков. Публикация обработает накопившиеся строки NEW. В этой версии нет автосоздания рабочих топиков, слушателей решений и вызовов удалённых RPC. Сам сервис не создаёт заявки через HTTP.
+## Кто что видит
 
-## Миграции и проверка данных
+| Пользователь | Доступ |
+|---|---|
+| Автор вопроса | Все свои вопросы, включая ожидающие проверки и отклонённые. Видит причину отказа по своему вопросу, число одобренных ответов и сами одобренные ответы. |
+| Другой абитуриент | Не видит вопрос и ответы. Чтение и закрытие по чужому UUID возвращают `404`. |
+| Студент или преподаватель | Открытый вопрос при текущей привязке к нужной паре вуз/факультет. В карточке видит только собственный ответ и причину его отклонения. Не видит чужих ответов и их количества. |
+| Автор ответа после закрытия или смены факультета | В личной истории сохраняются свой ответ, текст и статус исходного вопроса. Доступ к истории требует роли студента или преподавателя. |
+| Модератор или администратор | В этом API доступен справочник категорий. Проверка текстов идёт через отдельную очередь модерации. |
 
-- [V1](src/main/resources/db/migration/V1__init.sql) создаёт вопросы, ответы, справочник, суточные счётчики и локальную таблицу Outbox. У Flyway дополнительно есть служебная таблица `flyway_schema_history`.
-- [V2](src/main/resources/db/migration/V2__seed_question_categories.sql) добавляет четыре категории. Проверить состояние после первого или повторного запуска можно этим запросом.
+Анонимность относится к данным, которые получают участники. UUID авторов хранятся в БД для проверки прав и лимитов. В пользовательских карточках нет идентификаторов профилей, ФИО и email. Сведения, написанные человеком в самом тексте, требуют проверки модератором. Вопросы не публикуются в общем поиске или FAQ.
 
-```sql
-SELECT id, code, name, is_active, sort_order
-FROM question_categories
-ORDER BY sort_order, id;
+## Состояния и правила
+
+```text
+Вопрос   PENDING ── одобрение и активная категория ──▶ OPEN ── автор закрыл ──▶ CLOSED
+                 └─ отказ ───────────────────────────▶ REJECTED
+
+Ответ    PENDING ── одобрение ──▶ APPROVED
+                 └─ отказ ──────▶ REJECTED
 ```
 
-Новые категории добавляйте следующей миграцией, например V3. Фактический ID берите из БД. Для отключения используйте `is_active = false`. Это сохраняет присвоенную категорию в старых вопросах. Применённые миграции остаются неизменными.
+1. **Создание.** [QuestionService](src/main/kotlin/com/induce/questionsservice/service/QuestionService.kt) проверяет вуз и факультет в [каталоге](../university-service/README.md). Абитуриенту не нужна собственная привязка. Разрешено 5 вопросов в сутки на аккаунт по `Europe/Moscow`. Отклонение не возвращает попытку. Ошибка проверки адресата не расходует её.
+2. **Категория.** Модератор выбирает одну активную категорию. [Начальный справочник](src/main/resources/db/migration/V2__seed_question_categories.sql) содержит «Поступление», «Учебный процесс», «Общежитие» и «Другое». Если выбранная категория недоступна к моменту применения решения, вопрос остаётся `PENDING`. Создаётся новая заявка `CATEGORY_RESELECT` без списания попытки.
+3. **Лента.** [FacultyQuestionService](src/main/kotlin/com/induce/questionsservice/service/FacultyQuestionService.kt) получает привязки через [GetUserAffiliations](../common-proto/src/main/proto/user_internal.proto). Вуз и факультет должны совпасть в одной записи. [Фильтр ленты](src/main/kotlin/com/induce/questionsservice/specification/QuestionSpecification.kt) исключает вопросы с любым собственным ответом, в том числе отклонённым. Карточка по ID остаётся доступной до закрытия при сохранении привязки.
+4. **Одна попытка ответа.** [AnswerService](src/main/kotlin/com/induce/questionsservice/service/AnswerService.kt) повторно проверяет привязку. В транзакции блокирует вопрос и ещё раз проверяет `OPEN`. Уникальность пары `question_id, author_id` закреплена в БД. После отказа может ответить другой пользователь.
+5. **Закрытие.** Автор закрывает только `OPEN`. Повторный вызов для `CLOSED` сохраняет `closedAt`. Новые ответы больше не принимаются. Модерация уже отправленного ответа продолжается. После одобрения ответ появляется у автора, а вопрос остаётся закрытым.
 
-## Результат проверки 7.3.1
+Редактирование, удаление, жалобы, лучший ответ, теги и адресация конкретной программе в этот сценарий не входят.
 
-Сервис запущен с PostgreSQL 15.18. На пустой базе применены V1 и V2. При втором запуске Flyway подтвердил актуальность схемы, сохранились ровно четыре категории. Временная проверка через JDBC охватила 39 условий, включая связи, повторный ответ после отказа, границы счётчика, подпись, позднее одобрение и откат транзакции. Проверены HTTP-статус, OpenAPI и Swagger UI.
+## HTTP API
 
-При отдельной проверке на Kafka 4.1.0 в тестовую базу через JDBC записали вопрос и событие `ModerationRequested`. Публикатор работающего сервиса отправил его в тестовый топик, сохранил ключ и байты, перевёл запись в PUBLISHED. Проверка не охватывает очередь модератора, боевые топики, Gateway и удалённые вызовы. Интеграционные тесты проекта остаются в конце плана.
+Префикс `/api/questions/v1`. Передавайте `Authorization: Bearer <token>`. [Перехватчик](src/main/kotlin/com/induce/questionsservice/interceptor/QuestionAccessInterceptor.kt) проверяет роль и UUID, переданные Gateway, и устанавливает `Cache-Control: no-store`. Во всех путях `{id}` — UUID вопроса.
+
+| Метод и путь | Кто вызывает | Назначение |
+|---|---|---|
+| `GET /categories` | Любая роль | Активные категории по `sortOrder` и ID |
+| `GET /my/limits` | Абитуриент | `dailyLimit`, `used`, `remaining`, `resetsAt` |
+| `POST /api/questions/v1` | Абитуриент | Создать вопрос, `201 PENDING` |
+| `GET /my` | Абитуриент | Свои вопросы, необязательный `status` вопроса |
+| `GET /{id}` | Автор или отвечающий | [MyQuestion](src/main/kotlin/com/induce/questionsservice/dto/response/MyQuestion.kt) или [FacultyQuestion](src/main/kotlin/com/induce/questionsservice/dto/response/FacultyQuestion.kt) в зависимости от роли |
+| `POST /{id}/close` | Автор | Закрыть вопрос без тела, получить обновлённую карточку |
+| `GET /feed` | Студент, преподаватель | Фильтры `universityId`, `facultyId`, `categoryId` и `sort=NEWEST` или `OLDEST` |
+| `POST /{id}/answers` | Студент, преподаватель | Отправить ответ, `201 PENDING` |
+| `GET /{id}/answers` | Автор вопроса | Одобренные ответы от старых к новым |
+| `GET /answers/my` | Студент, преподаватель | Свои ответы, необязательный `status` ответа |
+
+Лента, истории и список ответов используют `page=0` и `size=10` по умолчанию, размер от 1 до 50. Сортировка по `createdAt`, затем по `id`. Обе истории начинаются с новых записей. [HistoryService](src/main/kotlin/com/induce/questionsservice/service/HistoryService.kt) загружает счётчики или исходные вопросы сразу для всей страницы.
+
+### Тела запросов
+
+Для вопроса подставьте реальные ID вуза и факультета. `categoryId` назначается при модерации. Неизвестные поля приводят к `400`.
+
+```json
+{"universityId":1,"facultyId":3,"text":"Как проходит первая неделя занятий?"}
+```
+
+Для ответа достаточно текста.
+
+```json
+{"text":"В понедельник знакомимся с куратором и получаем расписание."}
+```
+
+[DTO запросов](src/main/kotlin/com/induce/questionsservice/dto/request) обрезают пробелы по краям. Длина вопроса — 10–1000 кодовых точек Unicode, ответа — 10–3000. [Настройки JSON](src/main/kotlin/com/induce/questionsservice/config/QuestionJson.kt) требуют целочисленные ID без кавычек, запрещают дубли ключей и лишние поля.
+
+### Подпись ответа
+
+`respondent` сохраняется на момент отправки. Преподаватель подписан только ролью. Для студента курс и название направления определяются независимо по привязкам нужного факультета. Курс берётся при одном уникальном положительном значении. При одной уникальной программе [клиент каталога](src/main/kotlin/com/induce/questionsservice/client/UniversityClient.kt) вызывает [GetProgramDirection](../common-proto/src/main/proto/university_internal.proto). При неоднозначности соответствующее поле остаётся `null`. Ошибка получения названия не мешает сохранить ответ, если проверка доступа прошла. Изменение профиля позже не переписывает ответ.
+
+## Данные и события
+
+[Миграции](src/main/resources/db/migration) · [Схема событий](../common-proto/src/main/proto/moderation_events.proto) · [Преобразование сообщений](src/main/kotlin/com/induce/questionsservice/mapper/ModerationEventMapper.kt)
+
+- [Суточный счётчик](src/main/kotlin/com/induce/questionsservice/repository/DailyUsageRepository.kt) в `question_daily_usage`, запись `questions` и событие `outbox_events` фиксируются одной транзакцией. Для `answers` запись и событие также атомарны. Внешние gRPC-вызовы выполняются до блокировки вопроса.
+- `ModerationRequested` уходит в `moderation.requested`. Для ответа в `context` передаётся текст вопроса. Идентификаторы авторов в событие не входят.
+- [QuestionModerationService](src/main/kotlin/com/induce/questionsservice/service/QuestionModerationService.kt) принимает `ModerationCompleted` из `moderation.completed.questions`. Меняется только ожидающая запись с актуальным `request_id`. Повтор или запоздалое решение по прежней заявке не перезаписывает результат.
+- `questions.id`, `answers.id`, UUID заявки и UUID события — разные идентификаторы. Ключ Kafka имеет вид `questions-service:QUESTION:<uuid>` или `questions-service:ANSWER:<uuid>`.
+
+В обоих сервисах [публикатор Outbox](../common/outbox/src/main/kotlin/com/induce/common/outbox/service/OutboxPublisher.kt) читает исходящие события из локальной базы. `NEW` означает ожидание отправки, `PUBLISHED` — подтверждение брокера, `FAILED` — исчерпание попыток отправки (по умолчанию 10). Подтверждение брокера ещё не гарантирует, что получатель применил событие.
+
+## Запуск
+
+Команды выполняются из корня MyChoice. Для [Compose](../docker-compose.yml) задайте `POSTGRES_USER`, `POSTGRES_PASSWORD` и `JWT_SECRET` в локальном окружении или в `.env`. Не добавляйте секреты в Git. [init.sql](../init-db/init.sql) выполняется при первом запуске PostgreSQL 15 с пустым томом. На существующем томе проверьте наличие базы `mychoice_questions` до старта. Таблицы создаёт Flyway.
+
+```bash
+docker compose up -d --build
+docker compose logs --tail=80 questions-service
+curl -fsS -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/questions/v3/api-docs
+```
+
+Это запуск всего проекта. После регистрации в Eureka ожидается `200` от OpenAPI. Внешний HTTP идёт через Gateway на порту `8080`. Для защищённых запросов нужны Redis и JWT от auth-service. Для полного цикла вопроса также нужны Kafka, user-service, university-service и moderation-service.
+
+Для отдельной сборки на JDK 21 и Gradle 9.4 используйте `gradle :questions-service:bootJar`. Если в проекте есть Wrapper, можно заменить `gradle` на `./gradlew` в Bash. Если IDE не видит сгенерированные классы, выполните `gradle :common-proto:generateProto` и обновите Gradle-проект.
+
+**Профиль [local](src/main/resources/application-local.yaml).** Сервис слушает `127.0.0.1:8084`. Для старта нужны база на `127.0.0.1:5432` и переменные `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`. Запуск — `gradle :questions-service:bootRun --args='--spring.profiles.active=local'`. Проверка — `GET http://127.0.0.1:8084/actuator/health`. Eureka, обработчики Kafka и публикатор Outbox отключены. Записи Outbox могут накапливаться. Для сквозного сценария используйте обычный профиль.
+
+Для быстрой проверки авторизации задайте `TOKEN` абитуриента в Bash и прочитайте лимит без расхода попытки.
+
+```bash
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/questions/v1/my/limits
+```
+
+Сквозной сценарий анонимных вопросов проверен через Gateway для пяти ролей. В Postman на стенде проекта пройдены все 73 шага. При повторном запуске коллекции этапа 14 выбирайте Environment в **Runner**. Значение `none` в отчёте означает запуск без окружения.
+
+## Диагностика
+
+Для проверки доставки сначала найдите UUID исходного вопроса или ответа в `outbox_events.aggregate_id` базы `mychoice_questions`. Затем сопоставьте `questions.moderation_request_id` или `answers.moderation_request_id` с `moderation_requests.id` в отдельной базе модерации. Для вопроса после повторного выбора категории ориентируйтесь на текущий ID заявки.
+
+| Симптом | Что проверить |
+|---|---|
+| `400 INVALID_FACULTY` или `503 CATALOG_UNAVAILABLE` | В первом случае проверьте пару ID, во втором — gRPC каталога. |
+| Пустая лента или `503 AFFILIATIONS_UNAVAILABLE` | При отсутствии подходящей привязки лента пуста. Ошибка gRPC, в том числе отсутствующий профиль, даёт `503`. См. [user-service](../user-service/README.md). |
+| `403` или `404 QUESTION_NOT_FOUND` | Проверьте роль, владельца, текущую привязку и состояние. Для скрытых объектов используется тот же ответ, что для отсутствующих. |
+| `409 ALREADY_ANSWERED` или `QUESTION_NOT_OPEN` | Откройте личную историю. Учитывайте одновременное закрытие вопроса. |
+| `429 DAILY_QUESTION_LIMIT_EXCEEDED` | Проверьте `Retry-After` и `resetsAt`. Gateway также может вернуть собственный `429`. |
+| Долго сохраняется `PENDING` | Сверьте статус Outbox, заявку модерации, возможный `CATEGORY_RESELECT` и `moderation.completed.questions.DLT`. [Обработчик Kafka](src/main/kotlin/com/induce/questionsservice/config/ModerationKafkaConfig.kt) задаёт три повтора через секунду для временных сбоев. |
+
+## Технический долг
+
+| Задача | Зачем и как проверить результат |
+|---|---|
+| Учитывать подтверждение привязки | Совместно с user-service определить источник подтверждения. Проверить, что отзыв закрывает доступ к ленте и новым ответам, сохраняя личную историю. |
+| Согласовать изменение лимита | Число 5 задано в сервисе и в ограничении БД. При изменении синхронизировать код, новую миграцию и проверки на границе суток. |
+| Проверять конкурентные операции в интеграционных тестах | Зафиксировать сценарии одновременного ответа и закрытия, двух последних попыток на остатке 1, дубликата решения при смене категории. |
+| Наблюдать задержки и неполные подписи | Связать возраст `PENDING` с Outbox и DLT. Счётчик `questions.answers.incomplete.signature` уже создаётся, в текущей конфигурации Actuator наружу отдаёт только health. |

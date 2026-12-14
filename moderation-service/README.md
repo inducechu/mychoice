@@ -1,86 +1,116 @@
-# MyChoice · moderation-service
+# moderation-service · Премодерация вопросов и ответов
 
-[План](../PLAN.md) · [Модель данных](../QUESTIONS-DB.md) · [REST API](../QUESTIONS-API.md) · [События Kafka](../QUESTIONS-CONTRACTS.md)
+Сервис принимает заявки из Kafka, хранит очередь, проверяет решение модератора и отправляет результат владельцу контента. Сейчас поддерживается один источник — [questions-service](../questions-service/README.md), два типа контента — `QUESTION` и `ANSWER`. Сервис вопросов управляет публикацией и справочником категорий.
 
-**Этап 7.3.2 · 13.12.2026.** [Spring Boot приложение](src/main/kotlin/com/induce/moderationservice/ModerationServiceApplication.kt) запускает миграции в отдельной базе, подключает [общий Outbox](../common/outbox/README.md) и предоставляет проверку состояния и OpenAPI. Входящие события, служебная очередь и принятие решений через API запланированы на этап 10.
+| API через Gateway | Внутри Compose | PostgreSQL |
+|---|---|---|
+| `/api/moderation/v1` · [OpenAPI](http://localhost:8080/api/moderation/v3/api-docs) | HTTP `8085` | `mychoice_moderation` |
 
-## Подключение и сборка
+**С чего начать** · [Контроллеры](src/main/kotlin/com/induce/moderationservice/controller) · [ModerationService](src/main/kotlin/com/induce/moderationservice/service/ModerationService.kt) · [Модели](src/main/kotlin/com/induce/moderationservice/model) · [Конфигурация](src/main/resources/application.yaml) · [Запуск](#запуск) · [Технический долг](#технический-долг)
 
-1. Распакуйте ZIP 7.3.2 в корень проекта поверх этапов 7.1, 7.2 и 7.3.1. Дополнение для подсветки gRPC необязательно.
-2. Если в корневом [settings.gradle.kts](../settings.gradle.kts) есть свои изменения, сохраните их и добавьте только `include(":moderation-service")`. Не дублируйте эту строку. Сохраните локальные изменения документации при объединении файлов.
-3. Проверьте сборку из корня на JDK 21. Использована версия Gradle 9.4.0. Для Windows с Wrapper используйте `gradlew.bat`. Без Wrapper замените `./gradlew` на `gradle`.
+## Как обработать заявку
+
+1. Войти через [auth-service](../auth-service/README.md) под `MODERATOR` или `ADMIN`. Обычная регистрация этих ролей закрыта. В запросах передавать `Authorization: Bearer <token>`.
+2. Запросить очередь `GET /api/moderation/v1/requests?status=PENDING`. Список содержит метаданные. Для чтения текста открыть карточку по `id` заявки.
+3. Сверить `contentType`, `taskKind`, `text` и `status`. Для ответа прочитать `context` — исходный вопрос. Для одобрения вопроса получить активные категории через `GET /api/questions/v1/categories`.
+4. Отправить одно решение. При `409 ALREADY_DECIDED` перечитать карточку. Если другой модератор успел раньше, повторное решение не применяется.
+5. Ответ `200` подтверждает запись решения и исходящего события. Изменение в questions-service появится после доставки через Kafka.
+
+## HTTP API
+
+Базовый путь `/api/moderation/v1/requests`. [Контроллер](src/main/kotlin/com/induce/moderationservice/controller/ModerationController.kt) работает с UUID заявки. [ModeratorInterceptor](src/main/kotlin/com/induce/moderationservice/interceptor/ModeratorInterceptor.kt) проверяет служебные заголовки Gateway и устанавливает `Cache-Control: no-store`.
+
+| Метод и путь | Что возвращается |
+|---|---|
+| `GET /api/moderation/v1/requests` | [Страница](src/main/kotlin/com/induce/moderationservice/dto/response/RequestPage.kt) с полями `content`, `page`, `size`, `totalElements`, `totalPages`. В списке нет текста. |
+| `GET /api/moderation/v1/requests/{id}` | [Карточка](src/main/kotlin/com/induce/moderationservice/dto/response/RequestDetail.kt) с текстом, контекстом и результатом, если он уже принят |
+| `POST /api/moderation/v1/requests/{id}/decision` | Обновлённая карточка. Создание заявки через HTTP не предусмотрено. |
+
+По умолчанию `status=PENDING`, `page=0`, `size=10`. Статус можно заменить на `APPROVED` или `REJECTED`. Дополнительные фильтры — `contentType` и `taskKind`. Размер страницы от 1 до 50. Сначала идут старые заявки, при совпадении `createdAt` порядок задаёт `id`. После обработки элемента перечитайте первую страницу ожидающих, чтобы сдвиг очереди не привёл к пропуску.
+
+### Какие решения разрешены
+
+| Контент и задача | Тело POST | Результат |
+|---|---|---|
+| `QUESTION / REVIEW` | `{"decision":"APPROVED","categoryId":2}` | Вопрос одобрен. ID в примере замените активной категорией. |
+| `ANSWER / REVIEW` | `{"decision":"APPROVED"}` | Ответ одобрен без категории |
+| Любой `REVIEW` | `{"decision":"REJECTED","reasonCode":"OFF_TOPIC","comment":"Ответ не относится к вопросу"}` | Автор отклонённого текста увидит причину и комментарий |
+| `QUESTION / CATEGORY_RESELECT` | `{"decision":"APPROVED","categoryId":3}` | Уточнить категорию уже одобренного вопроса. Отказ недоступен. |
+
+Коды отказа — `SPAM`, `OFFENSIVE_CONTENT`, `PERSONAL_DATA`, `INAPPROPRIATE_CONTENT`, `OFF_TOPIC`, `OTHER`. Комментарий необязателен. При наличии требуется 1–1000 кодовых точек Unicode без пробелов по краям и нулевого символа. Не включайте в него внутренние сведения и данные других участников.
+
+[DecisionRequest](src/main/kotlin/com/induce/moderationservice/dto/request/DecisionRequest.kt) задаёт ограничения полей. [DecisionValidator](src/main/kotlin/com/induce/moderationservice/service/DecisionValidator.kt) проверяет сочетания полей с типом контента и задачи. [ModerationJson](src/main/kotlin/com/induce/moderationservice/config/ModerationJson.kt) отклоняет числовое решение `0`, дубли ключей, лишние поля и строковое значение числового ID.
+
+### Когда требуется повторный выбор категории
+
+Модерация проверяет, что `categoryId` положительный. Активность категории проверяет questions-service при обработке результата. Если она уже выключена или отсутствует, исходная заявка остаётся `APPROVED`. Вопрос остаётся `PENDING` и получает следующую заявку `CATEGORY_RESELECT`. Она ссылается на прежнюю через `previous_request_id`. [Репозиторий](src/main/kotlin/com/induce/moderationservice/repository/ModerationRepository.kt) сверяет предыдущее одобрение, ID вопроса и текст. В новой задаче выбирают действующую категорию.
+
+## Kafka и хранение
+
+[Protobuf](../common-proto/src/main/proto/moderation_events.proto) · [Маппер событий](src/main/kotlin/com/induce/moderationservice/mapper/ModerationEventMapper.kt) · [Сервис](src/main/kotlin/com/induce/moderationservice/service/ModerationService.kt) · [Миграции](src/main/resources/db/migration)
+
+| Идентификатор | Назначение |
+|---|---|
+| `content_id` | UUID исходного вопроса или ответа. Сохраняется при повторном выборе категории. |
+| `request_id` | UUID попытки модерации. Это `moderation_requests.id` и `id` в HTTP API. |
+| `event_id` | UUID сообщения. Повторная доставка входного события сохраняет его. Решение получает отдельный UUID. |
+
+- **Вход.** [Слушатель](src/main/kotlin/com/induce/moderationservice/kafka/ModerationListener.kt) группы `moderation-service` принимает `ModerationRequested` из `moderation.requested`. Проверяются источник, UUID, ключ, время, вид задачи и текст. Контекст обязателен только для ответа. Ключ в обоих направлениях — `questions-service:<QUESTION или ANSWER>:<content_id>`.
+- **Повторная доставка.** PostgreSQL выполняет `INSERT ... ON CONFLICT DO NOTHING`. При конфликте сверяются ID заявки, ID события и SHA-256 сериализованного Protobuf. Совпадающий повтор безопасен. Изменённое сообщение с теми же ID считается конфликтом. У старых строк до V2 поля идентификации события могут быть пустыми.
+- **Решение.** В транзакции сервис берёт блокировку `PESSIMISTIC_WRITE`, проверяет `PENDING`, сохраняет результат и UUID модератора. После `flush` получает время решения из БД и добавляет `ModerationCompleted` в `outbox_events`. При ошибке записи события откатывается и решение.
+- **Выход.** Общий Outbox публикует в `moderation.completed.questions`. UUID модератора остаётся в БД. [Обработчик результата](../questions-service/src/main/kotlin/com/induce/questionsservice/service/QuestionModerationService.kt) сверяет текущую заявку перед изменением контента.
+- **Сбои.** DLT — топик для сообщений, обработка которых завершилась ошибкой. [Конфигурация Kafka](src/main/kotlin/com/induce/moderationservice/config/ModerationKafkaConfig.kt) задаёт три повтора с паузой в секунду для временных ошибок. Повреждённый Protobuf и `IllegalArgumentException` сразу направляются в `moderation.requested.DLT`. Сбой отправки в DLT также считается ошибкой.
+
+В обоих сервисах [публикатор Outbox](../common/outbox/src/main/kotlin/com/induce/common/outbox/service/OutboxPublisher.kt) читает исходящие события из локальной базы. `NEW` означает ожидание отправки, `PUBLISHED` — подтверждение брокера, `FAILED` — исчерпание попыток отправки (по умолчанию 10). Подтверждение брокера ещё не гарантирует, что получатель применил событие.
+
+## Запуск
+
+Команды выполняются из корня MyChoice. Для [Compose](../docker-compose.yml) задайте `POSTGRES_USER`, `POSTGRES_PASSWORD` и `JWT_SECRET` в локальном окружении или в `.env`. Не добавляйте секреты в Git. [init.sql](../init-db/init.sql) выполняется при первом запуске PostgreSQL 15 с пустым томом. На существующем томе проверьте наличие базы `mychoice_moderation` до старта. Таблицы создаёт Flyway.
 
 ```bash
-./gradlew :common-proto:generateProto :moderation-service:clean :moderation-service:build
+docker compose up -d --build
+docker compose logs --tail=80 moderation-service
+curl -fsS -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/moderation/v3/api-docs
 ```
 
-[Модуль](build.gradle.kts) зависит от `:common`, `:common:outbox` и `:common-proto`. Для сборки не нужно запускать другие сервисы. Плагин Protobuf генерирует классы из [контрактов](../common-proto/src/main/proto/moderation_events.proto). В `moderation-service/build/libs/` создаётся один исполняемый JAR.
+Это запуск всего проекта. После регистрации в Eureka ожидается `200` от OpenAPI. Внешний HTTP идёт через Gateway на порту `8080`. Для защищённых запросов нужны Redis и JWT от auth-service. Для полного цикла проверки также нужны Kafka и questions-service с его зависимостями.
 
-## Запуск с PostgreSQL 15
+Для отдельной сборки на JDK 21 и Gradle 9.4 используйте `gradle :moderation-service:bootJar`. Если в проекте есть Wrapper, можно заменить `gradle` на `./gradlew` в Bash. Если IDE не видит сгенерированные классы, выполните `gradle :common-proto:generateProto` и обновите Gradle-проект.
 
-До подключения Compose на шаге 7.4 подготовьте отдельную базу `mychoice_moderation`. Если её ещё нет, в сеансе psql с правами создания баз выполните команду один раз. По умолчанию владельцем станет текущая роль. Роли приложения необходимы права на создание объектов в схеме public.
+**Профиль [local](src/main/resources/application-local.yaml).** Сервис слушает `127.0.0.1:8085`. Для старта нужны база на `127.0.0.1:5432` и переменные `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`. Запуск — `gradle :moderation-service:bootRun --args='--spring.profiles.active=local'`. Проверка — `GET http://127.0.0.1:8085/actuator/health`. Eureka, обработчики Kafka и публикатор Outbox отключены. Записи Outbox могут накапливаться. Для сквозного сценария используйте обычный профиль.
+
+Для проверки без изменения заявок задайте в Bash `MOD_TOKEN` без префикса Bearer.
+
+```bash
+curl -i -H "Authorization: Bearer $MOD_TOKEN" \
+  'http://localhost:8080/api/moderation/v1/requests?status=PENDING&size=1'
+```
+
+Ответ `200` с пустым `content` допустим. Полный сценарий с одобрением, отказом и повторным решением пройден в составе 73 шагов Postman на стенде проекта.
+
+## Диагностика
+
+| Симптом | Куда смотреть |
+|---|---|
+| `400 INVALID_REQUEST` или `INVALID_DECISION` | [Обработчик ошибок](src/main/kotlin/com/induce/moderationservice/exception/GlobalExceptionHandler.kt) различает ошибки чтения JSON и недопустимое решение. Проверьте строковый enum, обязательные поля и вид задачи. |
+| `403` или `404 REQUEST_NOT_FOUND` | Проверьте роль и UUID заявки. UUID вопроса не подходит для запроса карточки модерации. |
+| Созданный вопрос не попал в очередь | Проверьте фильтры, Outbox questions-service, `moderation.requested`, отставание группы и `moderation.requested.DLT`. |
+| Решение записано, результат не виден автору | Проверьте `outbox_events` в `mychoice_moderation`, затем `moderation.completed.questions.DLT` у получателя. Для вопроса поищите задачу `CATEGORY_RESELECT`. Для ответа проверьте, кому должен быть виден результат. |
+
+В базе `mychoice_moderation` можно проверить, сколько заявок ожидают решения и как давно поступила самая старая, без чтения пользовательских текстов.
 
 ```sql
-CREATE DATABASE mychoice_moderation;
+SELECT content_type, task_kind, count(*) AS pending, min(created_at) AS oldest
+FROM moderation_requests
+WHERE status = 'PENDING'
+GROUP BY content_type, task_kind;
 ```
 
-Используйте выделенную для модерации базу. У questions-service своя история миграций. Команда для запуска в Bash с интерактивным вводом учётных данных приведена ниже.
+## Технический долг
 
-```bash
-export SPRING_PROFILES_ACTIVE=local
-export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/mychoice_moderation
-read -r -p "Пользователь PostgreSQL> " SPRING_DATASOURCE_USERNAME
-read -rs -p "Пароль PostgreSQL> " SPRING_DATASOURCE_PASSWORD
-echo
-export SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD
-java -jar moderation-service/build/libs/moderation-service-0.0.1-SNAPSHOT.jar
-```
-
-В другом терминале проверьте состояние и спецификацию.
-
-```bash
-curl -fsS http://127.0.0.1:8085/actuator/health
-curl -fsS http://127.0.0.1:8085/api/moderation/v3/api-docs
-```
-
-Ожидается `status=UP`. На этом этапе объект `paths` пуст. Swagger UI доступен по `/api/moderation/swagger-ui.html`. Если порт 8085 занят, задайте перед запуском `SERVER_PORT=18085` через `export` и используйте этот порт в обеих проверках.
-
-### Настройки
-
-| Компонент | [Основной профиль](src/main/resources/application.yaml) | [Профиль local](src/main/resources/application-local.yaml) |
-|---|---|---|
-| HTTP | 8085 | 127.0.0.1:8085 |
-| PostgreSQL | postgres:5432/mychoice_moderation | 127.0.0.1:5432/mychoice_moderation |
-| [Eureka](src/main/resources/eureka-client.yaml) | eureka-server:8761 | Отключена |
-| [Kafka](src/main/resources/kafka.yaml) | kafka:9092 | 127.0.0.1:9094 |
-| Outbox | Запись и публикация | Запись включена, отправка выключена |
-
-Для подключения к другому брокеру используйте `SPRING_KAFKA_BOOTSTRAP_SERVERS`. В профиле local публикатор включается через `OUTBOX_PUBLISHER_ENABLED=true`. Он начнёт отправлять сохранённые события NEW. Перед включением проверьте адрес брокера и создание топиков. Приложение на этом этапе не создаёт рабочие топики.
-
-## Схема и проверка установки
-
-[Миграция V1](src/main/resources/db/migration/V1__init.sql) создаёт таблицы `moderation_requests` и `outbox_events`, индексы и ограничения. Отдельно Flyway ведёт `flyway_schema_history`. Для проверки после запуска выполните запросы в базе модерации.
-
-```sql
-SELECT version, success FROM flyway_schema_history ORDER BY installed_rank;
-SELECT to_regclass('public.moderation_requests'), to_regclass('public.outbox_events');
-```
-
-После чистой установки ожидается одна успешная версия 1 и оба имени таблиц. При повторном запуске Flyway проверяет контрольную сумму. Новые изменения схемы оформляйте следующими миграциями.
-
-| Заявка | Содержимое | Допустимое решение |
-|---|---|---|
-| REVIEW для QUESTION | Текст вопроса, без контекста | Одобрение с категорией или отказ с причиной |
-| REVIEW для ANSWER | Текст ответа и исходный вопрос в context | Одобрение без категории или отказ с причиной |
-| CATEGORY_RESELECT | Тот же вопрос, ссылка на предыдущую заявку | Только выбор категории с одобрением |
-
-В схеме разрешён источник `questions-service` и типы `QUESTION`, `ANSWER`. Для нового источника потребуется расширить ограничение миграцией и добавить маршрут результата. У заявки нет полей для имени и идентификатора автора. Модератор хранится только в этой базе. Свободный текст может содержать персональные данные.
-
-База исключает две первичные проверки одного материала и две корректировки с одним предшественником. Составной внешний ключ связывает уточнение с тем же материалом. На этапе 10 при получении уточнения нужно дополнительно проверить одобрение предыдущей заявки и совпадение исходного текста. Активность категории перед публикацией проверит questions-service.
-
-## Проверки выпуска
-
-- На PostgreSQL 15.18 проверены чистая установка, перезапуск, 52 разовые проверки связей, состояний, границ текста, причин отказа, цепочки уточнений и отката.
-- На тестовом стенде два соединения одновременно попытались изменить одну заявку с условием `WHERE id = ? AND status = 'PENDING'`. Изменение сохранило одно соединение. Обработчик API с возвратом 409 появится на этапе 10.
-- Временный клиент JDBC зафиксировал решение и событие в одной транзакции. Публикатор работающего сервиса отправил `ModerationCompleted` в отдельный тестовый топик Kafka 4.1.0. Подтверждены ключ, байты Protobuf, статус PUBLISHED и время публикации.
-- Для HTTP-проверок использован свободный порт 18085. Рабочие маршруты через Gateway, регистрация в Eureka и полный обмен с questions-service в этот запуск не входили.
+| Задача | Зачем и как проверить результат |
+|---|---|
+| Подготовить подключение новых типов контента | Источник, типы, ограничения SQL, формат контекста и выходной топик сейчас связаны с вопросами. Перед подключением вакансий согласовать контракт, маршрутизацию и ограничения. Проверить, что решения не попадают чужому получателю. |
+| Ввести контроль очереди и восстановления | Отслеживать возраст старейших `PENDING`, ошибки Outbox и обе DLT. Проверить восстановление после остановки брокера без повторного решения. |
+| Определить срок хранения копий текстов | Тексты и контекст остаются в БД и сообщениях. Согласовать срок и доступ к DLT, сохранить возможность проверки дублей и связанных заявок. |
+| Закрепить конкуренцию в интеграционных тестах | При двух одновременных решениях должно сохраниться одно решение и одно исходящее событие. Второй участник получает `409`. |
