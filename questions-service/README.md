@@ -6,7 +6,7 @@
 |---|---|---|
 | `/api/questions/v1` · [OpenAPI](http://localhost:8080/api/questions/v3/api-docs) | HTTP `8084` | `mychoice_questions` |
 
-**С чего начать** · [Контроллеры](src/main/kotlin/com/induce/questionsservice/controller) · [QuestionService](src/main/kotlin/com/induce/questionsservice/service/QuestionService.kt) · [Модели](src/main/kotlin/com/induce/questionsservice/model) · [Конфигурация](src/main/resources/application.yaml) · [Запуск](#запуск) · [Технический долг](#технический-долг)
+**С чего начать** · [Контроллеры](src/main/kotlin/com/induce/questionsservice/controller) · [QuestionService](src/main/kotlin/com/induce/questionsservice/service/QuestionService.kt) · [Модели](src/main/kotlin/com/induce/questionsservice/model) · [Конфигурация](src/main/resources/application.yaml) · [Swagger UI](#swagger-ui) · [Запуск](#запуск) · [Технический долг](#технический-долг)
 
 ## Кто что видит
 
@@ -37,6 +37,29 @@
 5. **Закрытие.** Автор закрывает только `OPEN`. Повторный вызов для `CLOSED` сохраняет `closedAt`. Новые ответы больше не принимаются. Модерация уже отправленного ответа продолжается. После одобрения ответ появляется у автора, а вопрос остаётся закрытым.
 
 Редактирование, удаление, жалобы, лучший ответ, теги и адресация конкретной программе в этот сценарий не входят.
+
+## Swagger UI
+
+1. Откройте [Swagger UI на Gateway](http://localhost:8080/swagger-ui.html). В списке определений выберите **Сервис Авторизации** и выполните `POST /api/auth/login` для тестовой учётной записи.
+2. Скопируйте значение `token` без кавычек. Выберите **Анонимные вопросы** и нажмите **Authorize**. Вставьте JWT без слова `Bearer`. Swagger UI сформирует заголовок сам. При переходе к другой роли замените токен.
+3. Начните с чтения `GET /categories`. Для абитуриента проверьте `GET /my/limits`. Для студента или преподавателя откройте `GET /feed`. В **Try it out** используйте реальные ID своего стенда. Создание вопроса расходует попытку, а отправку ответа повторить нельзя.
+4. Чтобы увидеть оба представления карточки без записи в БД, раскройте `GET /{id}` и переключайте примеры ответа `200`. После отправки настоящего вопроса дождитесь проверки через [модерацию](../moderation-service/README.md).
+
+[Спецификация OpenAPI 3.1 в JSON](http://localhost:8080/api/questions/v3/api-docs) доступен через Gateway без JWT. Авторизация требуется для самих бизнес-операций. URL подходит для импорта методов в Postman. Для сквозного прогона используйте отдельную коллекцию с проверками.
+
+| Элемент контракта | Применение в клиенте |
+|---|---|
+| `oneOf` в `getQuestion` | У автора есть `status` и `approvedAnswerCount`, у отвечающего — `myAnswer`, который до ответа равен `null`. Отдельного поля с типом карточки нет. |
+| `x-roles` | Список ролей для показа доступных действий. Владелец, факультет и состояние вопроса проверяются на сервере. |
+| `x-error-codes` | Коды бизнес-ошибок конкретной операции, если они есть. У `401` и `403` от Gateway может отсутствовать `errorCode`. При `429` без тела учитывайте ограничение частоты запросов шлюзом. |
+| `links` | Описывают переходы от создания к карточке, от закрытия к ответам и от отправки ответа к истории. Поддержка переходов зависит от клиента. Swagger UI не выполняет цепочку автоматически. |
+
+### Как поддерживать документацию
+
+- В [контроллерах](src/main/kotlin/com/induce/questionsservice/controller) задавайте уникальный `operationId`, краткое название и описание через `@Operation`. Для `links` помещайте `ApiResponse` внутрь `@Operation.responses`. При смене `operationId` проверьте ссылки и клиентов, сгенерированных по OpenAPI.
+- [QuestionsOpenApiConfig](src/main/kotlin/com/induce/questionsservice/config/openapi/QuestionsOpenApiConfig.kt) берёт роли из `@AllowedRoles` и `@AllRoles`. Список ошибок задаёт `@ApiErrors` рядом с методом. [QuestionResponses](src/main/kotlin/com/induce/questionsservice/config/openapi/QuestionResponses.kt) формирует ответы из [ApiFailure](src/main/kotlin/com/induce/questionsservice/exception/ApiFailure.kt), добавляет подсказки, ошибки Gateway и `Retry-After` для суточного лимита.
+- Описывайте поля клиентских DTO через `@field:Schema`. Для необязательных ссылок на объекты конфигурация допускает `null` через `anyOf`. Если появится необязательное поле, у которого `null` запрещён, уточните это правило. Примеры [QuestionExamples](src/main/kotlin/com/induce/questionsservice/config/openapi/QuestionExamples.kt) должны соответствовать реальному JSON и не содержать персональных данных.
+- Проверяйте итоговый JSON после сборки. Особое внимание уделяйте `required`, `null`, типам query-параметров и элементам `content` в обобщённых страницах. Swagger-аннотации не заменяют валидацию и проверку доступа.
 
 ## HTTP API
 
